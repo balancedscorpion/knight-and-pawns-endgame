@@ -1,0 +1,34 @@
+/* White has a knight on N and a second man on Y and no pawns, Black his queen and other pawns: at most two, on any squares of Z. They stand still. Or, with two sets: at most one on Z and one on Z2.
+   For each (K, k, N, Y) a word over the squares of Black's queen: he holds wherever those pawns stand. White moves as if there were no pawns (if he takes one, there is one less).
+   For Black there has to be a move for each way to place the pawns; they may stand in his way. */
+#pragma once
+#include "pair5.hpp"
+struct Star { int y; u64 Z, Z2 = ~0ull; /* ~0: up to two on Z */ vector<u64> b, w; vector<u64> iy, in; /* what holds after the knight, or the second man, has been taken: for all places of the pawns */ int rounds = 0; long second = 0;
+  static bool blocked2(const u64* s, int n, u64 A, u64 B) { /* one pawn on A, one on B: can they stand in the way of all of these? */ if (!n) return true; for (int i = 0; i < n; i++) if (!s[i]) return false; u64 none = B; for (int i = 0; i < n; i++) none &= s[i]; if (none) return true; for (u64 a = s[0] & A; a;) { const u64 u = a & -a; a ^= u; u64 all = B; bool any = false; for (int i = 1; i < n; i++) if (!(s[i] & u)) all &= s[i], any = true; if (!any || all) return true; } return false; }
+  static bool blocked(const u64* s, int n) { /* can two pawns (or one) stand in the way of all of these? */ if (!n) return true; for (int i = 0; i < n; i++) if (!s[i]) return false; for (u64 a = s[0]; a;) { const u64 u = a & -a; a ^= u; u64 all = ~0ull; bool any = false; for (int i = 1; i < n; i++) if (!(s[i] & u)) all &= s[i], any = true; if (!any || all) return true; } return false; }
+  void solve(int threads) { const size_t N4 = 1ull << 24; b.assign(N4, 0); w.assign(N4, 0);
+    auto par = [&](auto f) { atomic<int> next{0}; auto work = [&] { for (int K; (K = next++) < 64;) f(K); }; vector<thread> ts; for (int t = 1; t < threads; t++) ts.emplace_back(work); work(); for (auto& t : ts) t.join(); };
+    auto valid = [&](int K, int k) { return K != k && !has(KA[K], k); }; auto from = [&](int s, u64 occ) { return qa(occ, s) & ~occ; };
+    par([&](int K) { for (int k = 0; k < 64; k++) if (valid(K, k)) for (int N = 0; N < 64; N++) if (N != K && N != k) for (int Y = 0; Y < 64; Y++) if (Y != K && Y != k && Y != N) b[p4(K, k, N, Y)] = ~(bit(K) | bit(k) | bit(N) | bit(Y)); });
+    vector<atomic<uint8_t>> dirtyW(4096), dirtyB(4096); for (auto& d : dirtyW) d = 1; for (auto& d : dirtyB) d = 1; atomic<long> sec{0};
+    for (;;) { atomic<bool> more{false}; rounds++; vector<uint8_t> todoW(4096), todoB(4096); for (int i = 0; i < 4096; i++) todoW[i] = dirtyW[i].exchange(0);
+      par([&](int K) { for (int k = 0; k < 64; k++) { if (!valid(K, k) || !todoW[K << 6 | k]) continue; bool ch = false; for (int N = 0; N < 64; N++) { if (N == K || N == k) continue; for (int Y = 0; Y < 64; Y++) { if (Y == K || Y == k || Y == N) continue; const size_t i = p4(K, k, N, Y); if (rounds > 1 && !w[i]) continue; const u64 men = bit(K) | bit(k) | bit(N) | bit(Y); u64 l = rounds == 1 ? ~men : w[i];
+          if (rounds == 1) { if (has(NA[N], k)) l = 0; else if (y == 3) { if (has(NA[Y], k)) l = 0; } else if (has(QALL[Y], k) && !(BETW[Y][k] & men)) l &= BETW[Y][k]; /* Black never relies on a pawn between his king and the queen */
+            l &= ~(KA[K] & ~KA[k]); l &= ~NA[N]; l &= ~(y == 3 ? NA[Y] : from(Y, bit(K) | bit(k) | bit(N))); }
+          for (u64 a = KA[K] & ~KA[k] & ~men; a && l;) { const int t = pop(a); l &= b[p4(t, k, N, Y)] | from(t, bit(k) | bit(N) | bit(Y)) | bit(t); }
+          for (u64 a = NA[N] & ~men; a && l;) { const int t = pop(a); l &= b[p4(K, k, t, Y)] | from(K, bit(k) | bit(t) | bit(Y)) | bit(t); }
+          if (y == 3) for (u64 a = NA[Y] & ~men; a && l;) { const int t = pop(a); l &= b[p4(K, k, N, t)] | from(K, bit(k) | bit(t) | bit(N)) | bit(t); }
+          else for (int d = 0; d < 8 && l; d++) for (u64 r = RAYQ[d][Y]; r && l;) { const int t = d < 4 ? __builtin_ctzll(r) : 63 - __builtin_clzll(r); r &= ~bit(t); if (has(men, t)) break; l &= b[p4(K, k, N, t)] | from(K, bit(k) | bit(t) | bit(N)) | BETW[Y][t] | bit(t); }
+          if (rounds == 1 || l != w[i]) { w[i] = l; ch = true; } } }
+        if (ch) { dirtyB[K << 6 | k] = 1; for (u64 a = KA[k]; a;) dirtyB[K << 6 | pop(a)] = 1; } } });
+      for (int i = 0; i < 4096; i++) todoB[i] = dirtyB[i].exchange(0);
+      par([&](int K) { u64 mine = 0; if (K < 56) { if (K % 8) mine |= bit(K + 7); if (K % 8 < 7) mine |= bit(K + 9); } const u64 Zk = (Z2 == ~0ull ? Z : Z | Z2) & ~mine; /* a pawn that gives check can't stand there: Black is to move */ long cnt2 = 0;
+        for (int k = 0; k < 64; k++) { if (!valid(K, k) || !todoB[K << 6 | k]) continue; bool ch = false; for (int N = 0; N < 64; N++) { if (N == K || N == k) continue; const bool nk = has(NA[N], k); for (int Y = 0; Y < 64; Y++) { if (Y == K || Y == k || Y == N) continue; const size_t i = p4(K, k, N, Y); const u64 now = b[i]; if (!now) continue; const u64 men = bit(K) | bit(k) | bit(N) | bit(Y), free = ~(men | Zk); u64 h = 0;
+          auto cover = [&](int t, u64 occ) -> u64 { if (y == 3) return has(NA[Y], t) ? 0 : ~0ull; if (!has(QALL[Y], t) || (BETW[Y][t] & occ)) return ~0ull; return BETW[Y][t]; }; struct C { int t; u64 g; } ks[8]; int nk2 = 0;
+          for (u64 a = KA[k] & ~KA[K]; a;) { const int t = pop(a); if (t == N) { h |= iy[t3(K, t, Y)] & cover(t, bit(K)) & ~bit(t); continue; } if (has(NA[N], t)) continue; if (t == Y) { h |= in[t3(K, t, N)] & ~bit(t); continue; } const u64 g = w[p4(K, t, N, Y)] & cover(t, bit(K) | bit(N)) & ~bit(t); if (has(Zk, t)) ks[nk2++] = {t, g}; else h |= g; }
+          u64 T = 0; bool cy = false, cn = false; if (!nk) { T = w[i] & cover(k, bit(K) | bit(N)) & ~men; h |= Queens::moveX(2, free, T & free); cy = has(in[t3(K, k, N)], Y); if (cy) h |= qa(men | Zk, Y) & free; } cn = has(iy[t3(K, k, Y)], N) && has(cover(k, bit(K)), N); if (cn) h |= qa(men | Zk, N) & free;
+          for (u64 rest = now & ~h; rest;) { const int q = pop(rest); u64 s[40]; int n = 0; for (int z = 0; z < nk2; z++) if (has(ks[z].g, q)) s[n++] = bit(ks[z].t); const u64 see = qa(men, q); for (u64 a = see & T; a;) { const int t = pop(a); s[n++] = (BETW[q][t] | bit(t)) & Zk; } if (cy && has(see, Y)) s[n++] = BETW[q][Y] & Zk; if (cn && has(see, N)) s[n++] = BETW[q][N] & Zk; cnt2++; if (n && !(Z2 == ~0ull ? blocked(s, n) : blocked2(s, n, Z & ~mine, Z2 & ~mine))) h |= bit(q); }
+          h &= now; if (h != now) { b[i] = h; ch = true; } } }
+        if (ch) { more = true; dirtyW[K << 6 | k] = 1; for (u64 a = KA[K]; a;) dirtyW[pop(a) << 6 | k] = 1; } } sec += cnt2; });
+      if (!more) break; } second = sec; }
+  double held() const { long c = 0, l = 0; for (int K = 0; K < 64; K++) for (int k = 0; k < 64; k++) if (K != k && !has(KA[K], k)) for (int N = 0; N < 64; N++) for (int Y = 0; Y < 64; Y++) if (N != Y && N != K && N != k && Y != K && Y != k) { c += cnt(b[p4(K, k, N, Y)]); l += 60; } return 100. * c / l; } };

@@ -1,0 +1,43 @@
+name = "outpost-proof"
+defaultTargets = ["Results"]
+
+# The theorems and the checker. Compiled to machine code, because the lists are long.
+[[lean_lib]]
+name = "Proof"
+precompileModules = true
+
+# What the checker says about the lists in `lists/`.
+[[lean_lib]]
+name = "Results"
+
+# The solver, and the proof that it's right. Compiled to machine code, too.
+[[lean_lib]]
+name = "Solver"
+precompileModules = true
+
+# For what the solver alone doesn't find: lists of moves for the wins, and tables for the draws. In a library of its own, so that a change there doesn't build the solver's results again.
+[[lean_lib]]
+name = "Further"
+precompileModules = true
+
+# The results about pawns on any files.
+[[lean_lib]]
+name = "AnyFiles"
+weakLeanArgs = ["-j1"]
+
+# The draws among them. Each one is a long run with many tables, so it gets eight threads.
+[[lean_lib]]
+name = "Draws"
+roots = ["AnyFiles.Draws"]
+globs = ["AnyFiles.Draws.+"]
+weakLeanArgs = ["-j8"]
+
+# lake exe rules: compares the rules of chess in Proof/Rules.lean with another chess program
+[[lean_exe]]
+name = "rules"
+root = "test.Rules"
+
+# lake exe ask "4k3/2ppp3/8/8/8/8/3PP3/4K1N1 w - - 0 1": asks the solver about one position
+[[lean_exe]]
+name = "ask"
+root = "Ask"
